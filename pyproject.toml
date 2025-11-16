@@ -1,0 +1,101 @@
+[build-system]
+requires = ["setuptools>=45", "wheel", "setuptools_scm[toml]>=6.2"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pycansim"
+version = "0.1.0"
+description = "Python port of the R cansim package for accessing Statistics Canada data"
+readme = "README.md"
+authors = [
+    {name = "Dmitry Shkolnik", email = "shkolnikd@gmail.com"}
+]
+license = {text = "MIT"}
+keywords = ["statistics", "canada", "statcan", "data", "census", "cansim"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+requires-python = ">=3.8"
+
+dependencies = [
+    "pandas>=1.0.0",
+    "requests>=2.25.0",
+    "pyarrow>=10.0.0",
+    "sqlalchemy>=1.4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=6.0",
+    "pytest-cov>=2.10",
+    "black>=20.0",
+    "flake8>=3.8",
+    "mypy>=0.900",
+]
+
+cross-validation = [
+    "rpy2>=3.5.0",
+    "deepdiff>=5.6.0",
+]
+
+docs = [
+    "sphinx>=4.0",
+    "myst-nb>=0.13",
+    "sphinx-rtd-theme>=1.0",
+]
+
+all = [
+    "pycansim[dev,cross-validation,docs]",
+]
+
+[project.urls]
+Homepage = "https://github.com/mountainMath/pycansim"
+Documentation = "https://pycansim.readthedocs.io"
+Repository = "https://github.com/mountainMath/pycansim"
+"Bug Tracker" = "https://github.com/mountainMath/pycansim/issues"
+
+[tool.setuptools.packages.find]
+include = ["pycansim*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--cov=pycansim",
+    "--cov-report=term-missing",
+    "--cov-report=html",
+]
+
+[tool.black]
+line-length = 100
+target-version = ["py38", "py39", "py310", "py311"]
+include = '\.pyi?$'
+exclude = '''
+/(
+    \.git
+  | \.venv
+  | build
+  | dist
+)/
+'''
+
+[tool.mypy]
+python_version = "3.8"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+ignore_missing_imports = true
