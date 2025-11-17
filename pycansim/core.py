@@ -16,6 +16,7 @@ import re
 import warnings
 
 from .resilience import get_session, TableNotFoundError
+from .cache import is_table_cached, get_cached_table_path, save_table_to_cache, _get_table_cache_dir
 from .settings import get_cache_path
 
 
@@ -184,128 +185,149 @@ def get_cansim(
     base_url = "https://www150.statcan.gc.ca/n1/tbl/csv"
     url = f"{base_url}/{file_path}.zip"
 
+    # Check if table is cached
+    use_cache = not refresh and is_table_cached(cleaned_number, cleaned_language)
+
     # Message user
-    if cleaned_language == "eng":
-        print(f"Accessing CANSIM NDM product {cleaned_number} from Statistics Canada")
-    else:
-        print(f"Accéder au produit {cleaned_number} CANSIM NDM de Statistique Canada")
-
-    # Create temporary directory for extraction
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_path = Path(temp_dir)
-        zip_path = temp_path / "table.zip"
-
-        # Download ZIP file
-        session = get_session()
-        try:
-            response = session.get(url, timeout=timeout)
-
-            # Save ZIP
-            with open(zip_path, 'wb') as f:
-                f.write(response.content)
-
-        except Exception as e:
-            raise TableNotFoundError(cleaned_number) from e
-
-        # Extract ZIP
-        try:
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                zip_ref.extractall(temp_path)
-        except zipfile.BadZipFile as e:
-            raise TableNotFoundError(
-                f"Invalid ZIP file for table {cleaned_number}. "
-                "Table may not exist or may be temporarily unavailable."
-            ) from e
-
-        # Find CSV file (should be table_number.csv)
-        naked_number = cleaned_number.replace("-", "")
-        csv_files = list(temp_path.glob(f"{naked_number}.csv"))
-
-        if not csv_files:
-            # Try finding any CSV
-            csv_files = list(temp_path.glob("*.csv"))
-            if not csv_files:
-                raise TableNotFoundError(
-                    f"No CSV file found in ZIP for table {cleaned_number}"
-                )
-
-        csv_file = csv_files[0]
-
-        # Find metadata CSV file
-        naked_number_first8 = cleaned_number.replace("-", "")[:8]
-        metadata_file = temp_path / f"{naked_number_first8}_MetaData.csv"
-
-        # Parse CSV
-        # Statistics Canada CSV has specific NA values
-        na_values = ['<NA>', 'NA', '', 'F', 'x', '...', '-']
-
-        # Read with appropriate settings for language
-        if cleaned_language == 'eng':
-            # English: standard CSV (comma-separated)
-            df = pd.read_csv(
-                csv_file,
-                na_values=na_values,
-                encoding='utf-8',
-                dtype=str,  # Read all as string initially
-                low_memory=False
-            )
+    if use_cache:
+        if cleaned_language == "eng":
+            print(f"Reading cached CANSIM NDM product {cleaned_number}")
         else:
-            # French: semicolon-separated, comma as decimal
-            df = pd.read_csv(
-                csv_file,
-                sep=';',
-                na_values=na_values,
-                encoding='utf-8',
-                dtype=str,
-                decimal=',',
-                low_memory=False
-            )
+            print(f"Lecture du produit {cleaned_number} CANSIM NDM en cache")
+    else:
+        if cleaned_language == "eng":
+            print(f"Accessing CANSIM NDM product {cleaned_number} from Statistics Canada")
+        else:
+            print(f"Accéder au produit {cleaned_number} CANSIM NDM de Statistique Canada")
 
-        # Strip whitespace from column names (API quirk)
-        df.columns = df.columns.str.strip()
+    # Get cache directory (will create if doesn't exist when saving)
+    cache_dir = _get_table_cache_dir(cleaned_number, cleaned_language)
 
-        # Normalize COORDINATE column (strip trailing zeros from components)
-        # R cansim does this: "2.10" -> "2.1", "2.100" -> "2.1", etc.
-        coord_col = 'COORDINATE' if cleaned_language == 'eng' else 'COORDONNÉES'
-        if coord_col in df.columns:
-            def normalize_coordinate(coord):
-                if pd.isna(coord):
-                    return coord
-                # Split by '.', strip trailing zeros from each component
-                parts = str(coord).split('.')
-                normalized_parts = []
-                for part in parts:
-                    # Strip trailing zeros (but keep at least one digit)
-                    normalized = part.rstrip('0') or '0'
-                    normalized_parts.append(normalized)
-                return '.'.join(normalized_parts)
+    # If not cached or refresh requested, download and cache
+    if not use_cache:
+        # Create temporary directory for download
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            zip_path = temp_path / "table.zip"
 
-            df[coord_col] = df[coord_col].map(normalize_coordinate)
-
-        # Convert numeric columns
-        # Identify VALUE/VALEUR column
-        value_col = 'VALUE' if cleaned_language == 'eng' else 'VALEUR'
-
-        if value_col in df.columns:
-            # Convert VALUE to numeric
-            df[value_col] = pd.to_numeric(df[value_col], errors='coerce')
-
-        # Convert SCALAR_ID/IDENTIFICATEUR SCALAIRE to numeric
-        scalar_col = 'SCALAR_ID' if cleaned_language == 'eng' else 'IDENTIFICATEUR SCALAIRE'
-        if scalar_col in df.columns:
-            df[scalar_col] = pd.to_numeric(df[scalar_col], errors='coerce')
-
-        # Apply normalization (scalar factors)
-        # This creates val_norm column
-        df = _normalize_values(df, cleaned_language, default_month, default_day)
-
-        # Parse and add metadata columns (GeoUID, hierarchies, classification codes)
-        if metadata_file.exists():
+            # Download ZIP file
+            session = get_session()
             try:
-                metadata = _parse_metadata_csv(metadata_file, cleaned_language)
-                df = _add_metadata_columns(df, metadata, cleaned_language)
+                response = session.get(url, timeout=timeout)
+
+                # Save ZIP
+                with open(zip_path, 'wb') as f:
+                    f.write(response.content)
+
             except Exception as e:
-                warnings.warn(f"Could not parse metadata: {e}")
+                raise TableNotFoundError(cleaned_number) from e
+
+            # Extract ZIP
+            try:
+                with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+                    zip_ref.extractall(temp_path)
+            except zipfile.BadZipFile as e:
+                raise TableNotFoundError(
+                    f"Invalid ZIP file for table {cleaned_number}. "
+                    "Table may not exist or may be temporarily unavailable."
+                ) from e
+
+            # Find all files to cache (all CSV files)
+            files_to_cache = {}
+            for file_path in temp_path.iterdir():
+                if file_path.is_file() and file_path.suffix.lower() == '.csv':
+                    files_to_cache[file_path.name] = file_path
+
+            # Save to cache
+            if files_to_cache:
+                save_table_to_cache(cleaned_number, cleaned_language, files_to_cache)
+            else:
+                warnings.warn(f"No CSV files found to cache for table {cleaned_number}")
+
+    # Now read from cache
+    # CSV files use only first 8 digits (base table number)
+    naked_number_first8 = cleaned_number.replace("-", "")[:8]
+    csv_file = cache_dir / f"{naked_number_first8}.csv"
+
+    if not csv_file.exists():
+        raise TableNotFoundError(
+            f"No CSV file found for table {cleaned_number}"
+        )
+
+    # Find metadata CSV file
+    metadata_file = cache_dir / f"{naked_number_first8}_MetaData.csv"
+
+    # Parse CSV
+    # Statistics Canada CSV has specific NA values
+    na_values = ['<NA>', 'NA', '', 'F', 'x', '...', '-']
+
+    # Read with appropriate settings for language
+    if cleaned_language == 'eng':
+        # English: standard CSV (comma-separated)
+        df = pd.read_csv(
+            csv_file,
+            na_values=na_values,
+            encoding='utf-8',
+            dtype=str,  # Read all as string initially
+            low_memory=False
+        )
+    else:
+        # French: semicolon-separated, comma as decimal
+        df = pd.read_csv(
+            csv_file,
+            sep=';',
+            na_values=na_values,
+            encoding='utf-8',
+            dtype=str,
+            decimal=',',
+            low_memory=False
+        )
+
+    # Strip whitespace from column names (API quirk)
+    df.columns = df.columns.str.strip()
+
+    # Normalize COORDINATE column (strip trailing zeros from components)
+    # R cansim does this: "2.10" -> "2.1", "2.100" -> "2.1", etc.
+    coord_col = 'COORDINATE' if cleaned_language == 'eng' else 'COORDONNÉES'
+    if coord_col in df.columns:
+        def normalize_coordinate(coord):
+            if pd.isna(coord):
+                return coord
+            # Split by '.', strip trailing zeros from each component
+            parts = str(coord).split('.')
+            normalized_parts = []
+            for part in parts:
+                # Strip trailing zeros (but keep at least one digit)
+                normalized = part.rstrip('0') or '0'
+                normalized_parts.append(normalized)
+            return '.'.join(normalized_parts)
+
+        df[coord_col] = df[coord_col].map(normalize_coordinate)
+
+    # Convert numeric columns
+    # Identify VALUE/VALEUR column
+    value_col = 'VALUE' if cleaned_language == 'eng' else 'VALEUR'
+
+    if value_col in df.columns:
+        # Convert VALUE to numeric
+        df[value_col] = pd.to_numeric(df[value_col], errors='coerce')
+
+    # Convert SCALAR_ID/IDENTIFICATEUR SCALAIRE to numeric
+    scalar_col = 'SCALAR_ID' if cleaned_language == 'eng' else 'IDENTIFICATEUR SCALAIRE'
+    if scalar_col in df.columns:
+        df[scalar_col] = pd.to_numeric(df[scalar_col], errors='coerce')
+
+    # Apply normalization (scalar factors)
+    # This creates val_norm column
+    df = _normalize_values(df, cleaned_language, default_month, default_day)
+
+    # Parse and add metadata columns (GeoUID, hierarchies, classification codes)
+    if metadata_file.exists():
+        try:
+            metadata = _parse_metadata_csv(metadata_file, cleaned_language)
+            df = _add_metadata_columns(df, metadata, cleaned_language)
+        except Exception as e:
+            warnings.warn(f"Could not parse metadata: {e}")
 
     # Store metadata as attributes
     df.attrs['language'] = cleaned_language
