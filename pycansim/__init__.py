@@ -24,6 +24,13 @@ from .core import get_cansim
 # Vector functions
 from .vectors import get_cansim_vector
 
+# Cache management functions
+from .cache import (
+    list_cansim_cached_tables,
+    remove_cansim_cached_tables,
+    is_table_cached,
+)
+
 # Will be implemented in later phases:
 # from .core import get_cansim_connection, collect_and_normalize
 # from .vectors import get_cansim_vector_for_latest_periods, get_cansim_vector_info
@@ -79,6 +86,10 @@ __all__ = [
     "get_cansim_vector",
     # "get_cansim_vector_for_latest_periods",
     # "get_cansim_vector_info",
+    # Cache management
+    "list_cansim_cached_tables",
+    "remove_cansim_cached_tables",
+    "is_table_cached",
     # "list_cansim_cubes",
     # "search_cansim_cubes",
     # "get_cansim_changed_tables",
