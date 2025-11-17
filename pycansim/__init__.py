@@ -24,10 +24,12 @@ from .core import get_cansim
 # Vector functions
 from .vectors import get_cansim_vector
 
+# Table discovery functions
+from .tables import list_cansim_cubes, search_cansim_cubes, get_cansim_changed_tables
+
 # Will be implemented in later phases:
 # from .core import get_cansim_connection, collect_and_normalize
 # from .vectors import get_cansim_vector_for_latest_periods, get_cansim_vector_info
-# from .tables import list_cansim_cubes, search_cansim_cubes, get_cansim_changed_tables
 # from .metadata import (
 #     get_cansim_table_info,
 #     get_cansim_table_overview,
@@ -79,9 +81,10 @@ __all__ = [
     "get_cansim_vector",
     # "get_cansim_vector_for_latest_periods",
     # "get_cansim_vector_info",
-    # "list_cansim_cubes",
-    # "search_cansim_cubes",
-    # "get_cansim_changed_tables",
+    # Table discovery functions
+    "list_cansim_cubes",
+    "search_cansim_cubes",
+    "get_cansim_changed_tables",
     # "get_cansim_table_info",
     # "get_cansim_table_overview",
     # "get_cansim_table_notes",
